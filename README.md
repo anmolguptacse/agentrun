@@ -24,7 +24,7 @@ CLI / SDK ──► FastAPI ──► Postgres (tasks, runs, steps)   ◄── 
 | M1 | API + DB (tasks, runs, steps) | ✅ |
 | M2 | Redis queue + concurrent workers (timeouts, retries, cancel, crash recovery) | ✅ |
 | M3 | Docker sandbox + first benchmark task | ✅ |
-| M4 | RL environment + Claude agent | ⏳ |
+| M4 | RL environment + Claude agent | ✅ |
 | M5 | Eval harness (pass@k, cost, latency) | ⏳ |
 | M6 | CLI + SDK | ⏳ |
 | M7 | Observability (Prometheus, Grafana) | ⏳ |
@@ -47,7 +47,15 @@ curl -X POST localhost:8000/runs -H 'content-type: application/json' \
 curl localhost:8000/runs/<run id>          # queued -> running -> succeeded, reward 0.0
 curl localhost:8000/runs/<run id>/steps    # what ran in the sandbox and its output
 ```
-Reward is 0.0 until M4: the task repo has a planted bug and no agent fixes it yet.
+With the default `sandbox` executor, reward is 0.0: it only runs the tests on the buggy repo.
+Set `AGENTRUN_EXECUTOR=agent` (in `.env`) to have a Claude agent fix it first.
+
+**Run the agent once (no server, DB or Docker needed):**
+```bash
+ant auth login   # or set ANTHROPIC_API_KEY, ant CLI: https://platform.claude.com/docs/en/cli-sdks-libraries/cli/quickstart
+python -m agentrun.agents.demo tasks/off_by_one --model claude-haiku-5-5
+```
+Prints every step the agent took, the reward, tokens used and the cost.
 
 **Real Docker sandbox tests** (skipped automatically without Docker):
 ```bash
@@ -73,6 +81,15 @@ API docs: http://localhost:8000/docs
   non-root, all capabilities dropped, every command wrapped in `timeout`.
   Always destroyed in a `finally`, even on timeout or cancel. Sandbox failures
   are infrastructure errors, so the worker retries them.
+- **Gym-style environments.** `reset()` / `step(action)` / `final_reward()`, so the same
+  env serves evaluation (score a model) and RL training (reward signal).
+- **Reward-hacking guard.** Before grading, original test files are restored, so an
+  agent that edits the tests instead of the code scores 0.
+- **Own agent loop.** Manual tool-use loop: per-step traces, step limit, token and
+  dollar accounting, prompt caching (repeated prefix ~10x cheaper each turn).
+  Partial tool calls (e.g. cut off by `max_tokens`) are never executed.
+- **Retry only what can succeed.** Rate limits and network errors retry; a bad key,
+  missing credentials or invalid request fails the run immediately.
 - **Pluggable backends.** `DockerSandbox` for real use; `LocalSandbox` (temp dir,
   NOT isolated) so the pipeline can be developed where Docker isn't available.
 
@@ -86,7 +103,9 @@ agentrun/
   worker/       scheduler loop, executors, reaper
   sandbox/      Sandbox interface, DockerSandbox, LocalSandbox
   tasks_loader.py  register tasks/*/task.yaml with the API
-  envs/ agents/ evals/ observability/ sdk/ cli/   (upcoming milestones)
+  envs/         Env interface, CodeFixEnv (reward = tests pass)
+  agents/       Claude agent loop, tools, pricing, executor, demo
+  evals/ observability/ sdk/ cli/   (upcoming milestones)
 sandbox/Dockerfile  image each sandbox container runs
 tasks/<name>/   task.yaml + repo/ (buggy code + tests) + solution/
 tests/unit/        API, queue, worker, sandbox tests (SQLite + fakeredis, no Docker)

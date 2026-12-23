@@ -40,6 +40,10 @@ services:
     build: .
     command: python -m agentrun.worker.main
     environment: *env
+    # ANTHROPIC_API_KEY (and AGENTRUN_EXECUTOR=agent) come from your local .env file
+    env_file:
+      - path: .env
+        required: false
     depends_on:
       postgres: { condition: service_healthy }
       redis: { condition: service_healthy }

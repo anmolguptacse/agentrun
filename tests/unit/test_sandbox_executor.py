@@ -15,12 +15,14 @@ from tests.unit.test_worker import get_runs, make_worker, run_worker_until_done
 TASKS_DIR = Path(__file__).parents[2] / "tasks"
 
 
-async def _queue_task_run(sf, queue, repo_path, test_cmd="python -m pytest -q") -> str:
+async def _queue_task_run(
+    sf, queue, repo_path, test_cmd="python -m pytest -q", model="none"
+) -> str:
     async with sf() as s:
         task = Task(name="t", instruction="fix", repo_path=str(repo_path), test_cmd=test_cmd)
         s.add(task)
         await s.flush()
-        run = Run(task_id=task.id, model="none")
+        run = Run(task_id=task.id, model=model)
         s.add(run)
         await s.commit()
     await queue.enqueue(run.id)

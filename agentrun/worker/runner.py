@@ -16,6 +16,7 @@ from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from agentrun.db.models import Run, RunStatus, Step, Task, utcnow
+from agentrun.errors import NonRetryableError
 from agentrun.jobqueue.redis_queue import RunQueue
 from agentrun.worker.executor import ExecutionResult, Executor
 
@@ -103,6 +104,9 @@ class Worker:
             )
         except RunCancelled:
             log.info("run %s cancelled", run_id)
+        except NonRetryableError as e:
+            log.error("run %s failed (not retryable): %s", run_id, e)
+            await self._finish(run_id, RunStatus.FAILED, error=str(e))
         except Exception as e:  # infrastructure error: retry if attempts remain
             await self._fail_or_retry(run_id, run.attempts, e)
             return  # _fail_or_retry handles ack

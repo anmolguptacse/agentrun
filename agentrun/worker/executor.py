@@ -71,6 +71,14 @@ class FakeExecutor:
         )
 
 
+def resolve_repo_path(task: Task, tasks_dir: Path) -> Path | None:
+    """Relative task.repo_path values live under the tasks directory."""
+    if not task.repo_path:
+        return None
+    p = Path(task.repo_path)
+    return p if p.is_absolute() else tasks_dir / p
+
+
 class SandboxTestExecutor:
     """M3: copy the task repo into a fresh sandbox and run its tests. No agent yet.
 
@@ -85,16 +93,12 @@ class SandboxTestExecutor:
         self.tasks_dir = tasks_dir
         self.test_timeout_s = test_timeout_s
 
-    def repo_path(self, task: Task) -> Path | None:
-        if not task.repo_path:
-            return None
-        p = Path(task.repo_path)
-        return p if p.is_absolute() else self.tasks_dir / p
-
     async def execute(self, run: Run, task: Task) -> ExecutionResult:
         sandbox = self.sandbox_factory()
         try:
-            await sandbox.start(self.repo_path(task))  # SandboxError -> worker retries
+            await sandbox.start(
+                resolve_repo_path(task, self.tasks_dir)
+            )  # SandboxError -> worker retries
             t0 = time.monotonic()
             res = await sandbox.exec(task.test_cmd, timeout_s=self.test_timeout_s)
             step = StepRecord(
@@ -107,24 +111,37 @@ class SandboxTestExecutor:
             await sandbox.stop()  # always destroy the sandbox, even on timeout/cancel
 
 
+def _sandbox_factory(settings: Settings) -> Callable[[], Sandbox]:
+    opts = {}
+    if settings.sandbox_backend == "docker":
+        opts = {
+            "image": settings.sandbox_image,
+            "mem_limit": settings.sandbox_mem_limit,
+            "cpus": settings.sandbox_cpus,
+        }
+    return lambda: make_sandbox(settings.sandbox_backend, **opts)
+
+
 def build_executor(settings: Settings) -> Executor:
     if settings.executor == "fake":
         return FakeExecutor()
     if settings.executor == "sandbox":
         return SandboxTestExecutor(
-            sandbox_factory=lambda: make_sandbox(
-                settings.sandbox_backend,
-                **(
-                    {
-                        "image": settings.sandbox_image,
-                        "mem_limit": settings.sandbox_mem_limit,
-                        "cpus": settings.sandbox_cpus,
-                    }
-                    if settings.sandbox_backend == "docker"
-                    else {}
-                ),
-            ),
+            _sandbox_factory(settings),
             tasks_dir=Path(settings.tasks_dir),
             test_timeout_s=settings.test_timeout_s,
         )
-    raise ValueError(f"unknown executor '{settings.executor}' (fake | sandbox)")
+    if settings.executor == "agent":
+        import anthropic  # lazy: only agent workers need the SDK and credentials
+
+        from agentrun.agents.claude_agent import AgentConfig
+        from agentrun.agents.executor import AgentExecutor
+
+        return AgentExecutor(
+            _sandbox_factory(settings),
+            tasks_dir=Path(settings.tasks_dir),
+            client_factory=anthropic.AsyncAnthropic,  # reads ANTHROPIC_API_KEY / ant login
+            config=AgentConfig(max_steps=settings.agent_max_steps, effort=settings.agent_effort),
+            test_timeout_s=settings.test_timeout_s,
+        )
+    raise ValueError(f"unknown executor '{settings.executor}' (fake | sandbox | agent)")
