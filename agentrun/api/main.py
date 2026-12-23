@@ -20,7 +20,8 @@ async def lifespan(app: FastAPI):
     settings = get_settings()
     configure_logging(settings.log_format, settings.log_level)
     engine = make_engine(settings.database_url)
-    await create_tables(engine)
+    if settings.auto_create_tables:
+        await create_tables(engine)
     redis = Redis.from_url(settings.redis_url)
     app.state.session_factory = make_session_factory(engine)
     app.state.queue = RunQueue(redis)

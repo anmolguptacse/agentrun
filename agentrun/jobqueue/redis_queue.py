@@ -42,6 +42,13 @@ class RunQueue:
     async def in_flight(self) -> int:
         return await self.redis.llen(PROCESSING)
 
+    async def is_listed(self, run_id: str) -> bool:
+        """True if the id is waiting or being processed (on either Redis list)."""
+        for key in (PENDING, PROCESSING):
+            if await self.redis.lpos(key, run_id) is not None:
+                return True
+        return False
+
     async def requeue_stale(self, run_ids: list[str]) -> int:
         """Move given ids from processing back to pending (used after a worker crash)."""
         moved = 0

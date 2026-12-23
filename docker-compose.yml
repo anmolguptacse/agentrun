@@ -22,11 +22,21 @@ services:
       interval: 2s
       retries: 20
 
+  # One-shot: apply database migrations, then exit. api/worker wait for it.
+  migrate:
+    build: .
+    command: alembic upgrade head
+    environment:
+      AGENTRUN_DATABASE_URL: postgresql+asyncpg://agentrun:agentrun@postgres:5432/agentrun
+    depends_on:
+      postgres: { condition: service_healthy }
+
   api:
     build: .
     command: uvicorn agentrun.api.main:app --host 0.0.0.0 --port 8000
     environment: &env
       AGENTRUN_LOG_FORMAT: json
+      AGENTRUN_AUTO_CREATE_TABLES: "false"
       AGENTRUN_DATABASE_URL: postgresql+asyncpg://agentrun:agentrun@postgres:5432/agentrun
       AGENTRUN_REDIS_URL: redis://redis:6379/0
       AGENTRUN_EXECUTOR: ${AGENTRUN_EXECUTOR:-sandbox}
@@ -34,7 +44,7 @@ services:
       AGENTRUN_TASKS_DIR: /app/tasks
     ports: ["8000:8000"]
     depends_on:
-      postgres: { condition: service_healthy }
+      migrate: { condition: service_completed_successfully }
       redis: { condition: service_healthy }
 
   worker:
@@ -46,7 +56,7 @@ services:
       - path: .env
         required: false
     depends_on:
-      postgres: { condition: service_healthy }
+      migrate: { condition: service_completed_successfully }
       redis: { condition: service_healthy }
     volumes:
       # Workers start sandbox containers through the HOST's Docker daemon

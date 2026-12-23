@@ -124,7 +124,7 @@ def _sandbox_factory(settings: Settings) -> Callable[[], Sandbox]:
 
 def build_executor(settings: Settings) -> Executor:
     if settings.executor == "fake":
-        return FakeExecutor()
+        return FakeExecutor(min_s=settings.fake_min_s, max_s=settings.fake_max_s)
     if settings.executor == "sandbox":
         return SandboxTestExecutor(
             _sandbox_factory(settings),

@@ -28,7 +28,7 @@ CLI / SDK ──► FastAPI ──► Postgres (tasks, runs, steps)   ◄── 
 | M5 | Eval harness (pass@k, cost, latency) + 10-task benchmark | ✅ |
 | M6 | CLI + Python SDK | ✅ |
 | M7 | Observability: Prometheus metrics, alerts, Grafana dashboard, JSON logs | ✅ |
-| M8 | Hardening, load test, Alembic, CI | ⏳ |
+| M8 | Hardening, load test, Alembic, CI | ✅ |
 
 ## Quick start
 

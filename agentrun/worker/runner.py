@@ -279,3 +279,29 @@ async def reap_stale_runs(
         metrics.REAPER_REQUEUED.inc(len(reset))
         log.warning("reaper requeued %d stale runs", len(reset))
     return reset
+
+
+async def reap_orphaned_runs(
+    queue: RunQueue, session_factory: async_sessionmaker, older_than_s: float
+) -> list[str]:
+    """Re-deliver runs that are 'queued' in Postgres but on no Redis list.
+
+    How it happens: the API commits the run row, then crashes (or Redis blips)
+    before LPUSH. Without this, such a run would sit in 'queued' forever.
+    Enqueueing a run that turns out to be listed after all is harmless: the
+    worker's atomic claim drops duplicates.
+    """
+    cutoff = utcnow() - timedelta(seconds=older_than_s)
+    async with session_factory() as s:
+        candidates = (
+            await s.scalars(
+                select(Run.id).where(Run.status == RunStatus.QUEUED, Run.created_at < cutoff)
+            )
+        ).all()
+    orphans = [rid for rid in candidates if not await queue.is_listed(rid)]
+    for rid in orphans:
+        await queue.enqueue(rid)
+    if orphans:
+        metrics.REAPER_REQUEUED.inc(len(orphans))
+        log.warning("reaper re-enqueued %d orphaned queued runs", len(orphans))
+    return orphans

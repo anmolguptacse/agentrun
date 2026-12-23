@@ -12,6 +12,9 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="AGENTRUN_", env_file=".env", extra="ignore")
 
     database_url: str = "sqlite+aiosqlite:///./agentrun.db"
+    # Dev convenience: create tables on startup. Production runs `alembic upgrade head`
+    # instead (the `migrate` service in docker-compose) and sets this to false.
+    auto_create_tables: bool = True
     redis_url: str = "redis://localhost:6379/0"
 
     # Worker behaviour
@@ -19,6 +22,13 @@ class Settings(BaseSettings):
     run_timeout_s: float = 600.0  # hard limit for a single run
     max_attempts: int = 3  # 1 try + 2 retries on infrastructure errors
     retry_backoff_s: float = 2.0  # base for exponential backoff between retries
+    reaper_interval_s: float = 30.0  # how often each worker looks for lost runs
+    reaper_grace_s: float = 60.0  # running longer than run_timeout_s + this = worker died
+    orphan_after_s: float = 120.0  # queued this long but on no Redis list = enqueue was lost
+
+    # FakeExecutor timing (load / chaos tests)
+    fake_min_s: float = 0.05
+    fake_max_s: float = 0.2
 
     # Which executor the worker uses: "fake" (M2), "sandbox" (M3), "agent" (M4)
     executor: str = "fake"
