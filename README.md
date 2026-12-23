@@ -26,7 +26,7 @@ CLI / SDK ──► FastAPI ──► Postgres (tasks, runs, steps)   ◄── 
 | M3 | Docker sandbox + first benchmark task | ✅ |
 | M4 | RL environment + Claude agent | ✅ |
 | M5 | Eval harness (pass@k, cost, latency) + 10-task benchmark | ✅ |
-| M6 | CLI + SDK | ⏳ |
+| M6 | CLI + Python SDK | ✅ |
 | M7 | Observability (Prometheus, Grafana) | ⏳ |
 | M8 | Hardening, load test, Alembic, CI | ⏳ |
 
@@ -40,15 +40,27 @@ uv run pytest -v
 
 **Full stack (needs Docker):**
 ```bash
-make up                                   # builds sandbox image, starts api + 2 workers
-python -m agentrun.tasks_loader tasks/    # register tasks/*/task.yaml
-curl -X POST localhost:8000/runs -H 'content-type: application/json' \
-     -d '{"task_id":"<id printed above>"}'
-curl localhost:8000/runs/<run id>          # queued -> running -> succeeded, reward 0.0
-curl localhost:8000/runs/<run id>/steps    # what ran in the sandbox and its output
+make up                                  # sandbox image + api + 2 workers
+pip install -e .                         # installs the `agentrun` CLI
+agentrun task add tasks/                 # register the 10 benchmark tasks
+agentrun run submit off_by_one --wait    # one run
+agentrun run logs <run-id>               # step-by-step trace
+agentrun eval start --name haiku-vs-sonnet \
+    -m claude-haiku-5-5 -m claude-sonnet-5-6 -k 3 --wait   # full eval + report
+agentrun eval report <eval-id> --json
 ```
-With the default `sandbox` executor, reward is 0.0: it only runs the tests on the buggy repo.
-Set `AGENTRUN_EXECUTOR=agent` (in `.env`) to have a Claude agent fix it first.
+The default `sandbox` executor only runs the tests on the buggy repo (reward 0).
+Set `AGENTRUN_EXECUTOR=agent` in `.env` to have a Claude agent fix the bug first.
+
+**Python SDK:**
+```python
+from agentrun.sdk import AgentRunClient
+
+ar = AgentRunClient("http://localhost:8000")
+ev = ar.start_eval("nightly", models=["claude-haiku-5-5"], k=3)
+report = ar.wait_eval(ev["id"])
+print({m["model"]: m["pass_at_1"] for m in report["models"]})
+```
 
 **Run the agent once (no server, DB or Docker needed):**
 ```bash
@@ -57,20 +69,12 @@ python -m agentrun.agents.demo tasks/off_by_one --model claude-haiku-5-5
 ```
 Prints every step the agent took, the reward, tokens used and the cost.
 
-**Run an eval** (every task × every model × k attempts):
-```bash
-curl -X POST localhost:8000/evals -H 'content-type: application/json' \
-     -d '{"name":"haiku-vs-sonnet","models":["claude-haiku-5-5","claude-sonnet-5-6"],"k":3}'
-curl localhost:8000/evals/<eval id>          # progress
-curl localhost:8000/evals/<eval id>/report   # pass@1, pass@k, steps, tokens, cost, latency
-```
+API docs: http://localhost:8000/docs
 
 **Real Docker sandbox tests** (skipped automatically without Docker):
 ```bash
 make sandbox-image && pytest tests/integration -v
 ```
-API docs: http://localhost:8000/docs
-
 ## Design decisions
 
 - **Postgres = truth, Redis = delivery.** Losing a Redis message never loses a run.
@@ -119,7 +123,9 @@ agentrun/
   envs/         Env interface, CodeFixEnv (reward = tests pass)
   agents/       Claude agent loop, tools, pricing, executor, demo
   evals/        pass@k metrics, report builder + text table
-  observability/ sdk/ cli/   (upcoming milestones)
+  sdk/          Python client (AgentRunClient)
+  cli/          `agentrun` command (built on the SDK)
+  observability/   (upcoming milestone)
 sandbox/Dockerfile  image each sandbox container runs
 tasks/<name>/   task.yaml + repo/ (buggy code + tests) + solution/   (10 tasks)
 tests/unit/        API, queue, worker, sandbox tests (SQLite + fakeredis, no Docker)

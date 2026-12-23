@@ -41,7 +41,7 @@ async def queue():
 
 @pytest.fixture
 async def client(session_factory, queue):
-    app = create_app(use_lifespan=False)
+    app = create_app(lifespan=None)
     app.state.session_factory = session_factory
     app.state.queue = queue
     transport = httpx.ASGITransport(app=app)

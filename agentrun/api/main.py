@@ -24,8 +24,9 @@ async def lifespan(app: FastAPI):
     await engine.dispose()
 
 
-def create_app(use_lifespan: bool = True) -> FastAPI:
-    app = FastAPI(title="AgentRun", version="0.1.0", lifespan=lifespan if use_lifespan else None)
+def create_app(lifespan=lifespan) -> FastAPI:
+    """`lifespan` sets up app.state (DB + queue); tests pass their own or None."""
+    app = FastAPI(title="AgentRun", version="0.1.0", lifespan=lifespan)
     app.include_router(tasks.router)
     app.include_router(runs.router)
     app.include_router(evals.router)
