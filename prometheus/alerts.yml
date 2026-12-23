@@ -1,0 +1,54 @@
+# Alert rules. View firing alerts at http://localhost:9090/alerts
+groups:
+  - name: agentrun
+    rules:
+      - alert: HighRunFailureRate
+        # failed + timeout as a share of all finished runs, over 10 minutes
+        expr: |
+          (
+            sum(rate(agentrun_runs_finished_total{status=~"failed|timeout"}[10m]))
+            /
+            sum(rate(agentrun_runs_finished_total[10m]))
+          ) > 0.2
+          and sum(rate(agentrun_runs_finished_total[10m])) > 0
+        for: 5m
+        labels:
+          severity: page
+        annotations:
+          summary: "More than 20% of runs are failing or timing out"
+          description: "Check `agentrun run list -s failed` and worker logs for the error."
+
+      - alert: QueueBacklogGrowing
+        # lots waiting and nothing finishing: workers are stuck or all down
+        expr: |
+          agentrun_queue_depth > 50
+          and sum(rate(agentrun_runs_finished_total[5m])) == 0
+        for: 10m
+        labels:
+          severity: page
+        annotations:
+          summary: "Runs are queued but none are finishing"
+
+      - alert: WorkerDown
+        expr: up{job="worker"} == 0
+        for: 2m
+        labels:
+          severity: warn
+        annotations:
+          summary: "A worker's metrics endpoint is unreachable"
+
+      - alert: RunsStuckInFlight
+        # popped but never acked for a long time: possible crashed worker (the reaper should fix this)
+        expr: agentrun_queue_in_flight > 0 and sum(rate(agentrun_runs_finished_total[15m])) == 0
+        for: 20m
+        labels:
+          severity: warn
+        annotations:
+          summary: "Runs in flight but nothing finished for 20 minutes"
+
+      - alert: HighSpend
+        expr: sum(increase(agentrun_cost_usd_total[1h])) > 20
+        labels:
+          severity: warn
+        annotations:
+          summary: "LLM spend above $20 in the last hour"

@@ -7,11 +7,13 @@ import asyncio
 import logging
 import signal
 
+from prometheus_client import start_http_server
 from redis.asyncio import Redis
 
 from agentrun.config import get_settings
 from agentrun.db.session import create_tables, make_engine, make_session_factory
 from agentrun.jobqueue.redis_queue import RunQueue
+from agentrun.observability.logging import configure_logging
 from agentrun.worker.executor import build_executor
 from agentrun.worker.runner import Worker, reap_stale_runs
 
@@ -32,6 +34,9 @@ async def _reaper_loop(queue, sf, older_than_s: float, stop: asyncio.Event, ever
 
 async def amain() -> None:
     settings = get_settings()
+    if settings.worker_metrics_port:
+        start_http_server(settings.worker_metrics_port)  # Prometheus scrapes :9100/metrics
+        log.info("metrics on :%d/metrics", settings.worker_metrics_port)
     engine = make_engine(settings.database_url)
     await create_tables(engine)
     sf = make_session_factory(engine)
@@ -62,7 +67,8 @@ async def amain() -> None:
 
 
 def main() -> None:
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
+    settings = get_settings()
+    configure_logging(settings.log_format, settings.log_level)
     asyncio.run(amain())
 
 

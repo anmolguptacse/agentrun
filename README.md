@@ -27,7 +27,7 @@ CLI / SDK ──► FastAPI ──► Postgres (tasks, runs, steps)   ◄── 
 | M4 | RL environment + Claude agent | ✅ |
 | M5 | Eval harness (pass@k, cost, latency) + 10-task benchmark | ✅ |
 | M6 | CLI + Python SDK | ✅ |
-| M7 | Observability (Prometheus, Grafana) | ⏳ |
+| M7 | Observability: Prometheus metrics, alerts, Grafana dashboard, JSON logs | ✅ |
 | M8 | Hardening, load test, Alembic, CI | ⏳ |
 
 ## Quick start
@@ -71,6 +71,13 @@ Prints every step the agent took, the reward, tokens used and the cost.
 
 API docs: http://localhost:8000/docs
 
+**Monitoring** (started by `make up`):
+- Grafana dashboard: http://localhost:3000 → AgentRun (queue, active runs, failure rate,
+  throughput, reward by model, p50/p95 duration, steps, tokens, spend, API latency)
+- Prometheus + alerts: http://localhost:9090/alerts (failure rate > 20%, backlog not
+  draining, worker down, runs stuck in flight, spend > $20/hour)
+- Logs are JSON lines carrying `run_id`: `docker compose logs worker | grep <run-id>`
+
 **Real Docker sandbox tests** (skipped automatically without Docker):
 ```bash
 make sandbox-image && pytest tests/integration -v
@@ -107,6 +114,11 @@ make sandbox-image && pytest tests/integration -v
   excluded and reported separately (our fault, not the model's).
 - **Validated benchmark.** A test checks every task: the buggy repo must fail its tests
   and the reference solution must pass them. A broken task can't silently skew results.
+- **Observability built in.** Every worker exposes Prometheus metrics; labels are only
+  model and status (never run ids) to keep cardinality bounded. Logs carry `run_id`
+  through a context variable, so one run's lines can be pulled out across components.
+  The dashboard is generated from code, and a test fails if a panel or alert references
+  a metric that doesn't exist.
 - **Pluggable backends.** `DockerSandbox` for real use; `LocalSandbox` (temp dir,
   NOT isolated) so the pipeline can be developed where Docker isn't available.
 
@@ -125,7 +137,9 @@ agentrun/
   evals/        pass@k metrics, report builder + text table
   sdk/          Python client (AgentRunClient)
   cli/          `agentrun` command (built on the SDK)
-  observability/   (upcoming milestone)
+  observability/  Prometheus metrics, JSON logging with run_id
+prometheus/     scrape config + alert rules
+grafana/        dashboard generator (build_dashboard.py) + provisioning
 sandbox/Dockerfile  image each sandbox container runs
 tasks/<name>/   task.yaml + repo/ (buggy code + tests) + solution/   (10 tasks)
 tests/unit/        API, queue, worker, sandbox tests (SQLite + fakeredis, no Docker)

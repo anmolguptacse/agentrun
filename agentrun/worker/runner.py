@@ -10,6 +10,7 @@ Lifecycle of one run inside `handle()`:
 
 import asyncio
 import logging
+import time
 from datetime import timedelta
 
 from sqlalchemy import select, update
@@ -18,6 +19,8 @@ from sqlalchemy.ext.asyncio import async_sessionmaker
 from agentrun.db.models import Run, RunStatus, Step, Task, utcnow
 from agentrun.errors import NonRetryableError
 from agentrun.jobqueue.redis_queue import RunQueue
+from agentrun.observability import metrics
+from agentrun.observability.logging import run_id_var
 from agentrun.worker.executor import ExecutionResult, Executor
 
 log = logging.getLogger("agentrun.worker")
@@ -86,33 +89,62 @@ class Worker:
 
     # ------------------------------------------------------------------ one run
     async def handle(self, run_id: str) -> None:
+        run_id_var.set(run_id)  # every log line for this run now carries run_id
         claimed = await self._claim(run_id)
         if claimed is None:
             # Already handled, cancelled, or taken by another worker. Drop the duplicate.
             await self.queue.ack(run_id)
             return
         run, task = claimed
-        log.info("run %s started (attempt %d)", run_id, run.attempts)
+        log.info("run %s started (attempt %d, model %s)", run_id, run.attempts, run.model)
+        metrics.RUNS_STARTED.labels(run.model).inc()
         self.active += 1
+        metrics.RUNS_ACTIVE.inc()
+        t0 = time.monotonic()
+        status: RunStatus | None = None  # final status to record; None = will be retried
+        result: ExecutionResult | None = None
         try:
-            async with asyncio.timeout(self.run_timeout_s):
-                result = await self._execute_watching_cancel(run, task)
+            try:
+                async with asyncio.timeout(self.run_timeout_s):
+                    result = await self._execute_watching_cancel(run, task)
+            finally:
+                elapsed = time.monotonic() - t0  # excludes DB writes and retry backoff
+                self.active -= 1
+                metrics.RUNS_ACTIVE.dec()
             await self._finish(run_id, RunStatus.SUCCEEDED, result=result)
+            status = RunStatus.SUCCEEDED
         except TimeoutError:
-            await self._finish(
-                run_id, RunStatus.TIMEOUT, error=f"timed out after {self.run_timeout_s}s"
-            )
+            status = RunStatus.TIMEOUT
+            await self._finish(run_id, status, error=f"timed out after {self.run_timeout_s}s")
         except RunCancelled:
+            status = RunStatus.CANCELLED
             log.info("run %s cancelled", run_id)
         except NonRetryableError as e:
+            status = RunStatus.FAILED
             log.error("run %s failed (not retryable): %s", run_id, e)
-            await self._finish(run_id, RunStatus.FAILED, error=str(e))
+            await self._finish(run_id, status, error=str(e))
         except Exception as e:  # infrastructure error: retry if attempts remain
-            await self._fail_or_retry(run_id, run.attempts, e)
+            status = await self._fail_or_retry(run_id, run.attempts, e)
             return  # _fail_or_retry handles ack
         finally:
-            self.active -= 1
+            if status is not None:
+                self._observe(status, run.model, elapsed, result)
         await self.queue.ack(run_id)
+
+    @staticmethod
+    def _observe(
+        status: RunStatus, model: str, elapsed: float, result: ExecutionResult | None
+    ) -> None:
+        metrics.RUNS_FINISHED.labels(status.value, model).inc()
+        metrics.RUN_DURATION.labels(status.value).observe(elapsed)
+        if result is None:
+            return
+        steps = [s for s in result.steps if not s.action.get("tool", "").startswith("_")]
+        metrics.RUN_STEPS.observe(len(steps))
+        metrics.RUN_REWARD.labels(model).inc(result.reward)
+        metrics.TOKENS.labels(model, "in").inc(result.tokens_in)
+        metrics.TOKENS.labels(model, "out").inc(result.tokens_out)
+        metrics.COST_USD.labels(model).inc(result.cost_usd)
 
     async def _claim(self, run_id: str) -> tuple[Run, Task] | None:
         """Atomically move queued -> running. Only one worker can win this UPDATE."""
@@ -188,13 +220,15 @@ class Worker:
             await s.commit()
         log.info("run %s -> %s", run_id, status.value)
 
-    async def _fail_or_retry(self, run_id: str, attempts: int, err: Exception) -> None:
+    async def _fail_or_retry(self, run_id: str, attempts: int, err: Exception) -> RunStatus | None:
+        """Returns FAILED if out of attempts, None if the run was requeued."""
         msg = f"{type(err).__name__}: {err}"
         if attempts >= self.max_attempts:
             log.warning("run %s failed permanently: %s", run_id, msg)
             await self._finish(run_id, RunStatus.FAILED, error=msg)
             await self.queue.ack(run_id)
-            return
+            return RunStatus.FAILED
+        metrics.RUN_RETRIES.inc()
         delay = self.retry_backoff_s * 2 ** (attempts - 1)  # 2s, 4s, 8s ...
         log.warning(
             "run %s attempt %d failed (%s); retrying in %.1fs", run_id, attempts, msg, delay
@@ -210,6 +244,7 @@ class Worker:
         # Enqueue first, then ack: the id is never in neither list, so a crash here can't lose it.
         await self.queue.enqueue(run_id)
         await self.queue.ack(run_id)
+        return None
 
 
 async def reap_stale_runs(
@@ -241,5 +276,6 @@ async def reap_stale_runs(
         await queue.redis.lrem("queue:runs:processing", 0, run_id)
         await queue.enqueue(run_id)
     if reset:
+        metrics.REAPER_REQUEUED.inc(len(reset))
         log.warning("reaper requeued %d stale runs", len(reset))
     return reset

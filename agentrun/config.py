@@ -31,6 +31,11 @@ class Settings(BaseSettings):
     test_timeout_s: float = 120.0  # limit for running a task's test_cmd
     tasks_dir: str = "./tasks"  # relative task.repo_path values are resolved against this
 
+    # Observability (M7)
+    log_format: str = "text"  # "text" for humans, "json" for log pipelines
+    log_level: str = "INFO"
+    worker_metrics_port: int = 9100  # 0 disables the worker's /metrics server
+
     # Evals (M5)
     max_eval_runs: int = 2000  # refuse evals larger than this (cost guard)
 
