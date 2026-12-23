@@ -1,0 +1,6 @@
+name: mutable_default
+env_type: code_fix
+repo_path: mutable_default/repo
+test_cmd: python -m pytest -q
+instruction: |
+  Calls to `add_tag` in tags.py leak tags into each other. Fix the bug so all tests in test_tags.py pass. Do not modify the tests.

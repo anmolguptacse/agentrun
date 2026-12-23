@@ -5,7 +5,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from redis.asyncio import Redis
 
-from agentrun.api.routes import runs, tasks
+from agentrun.api.routes import evals, runs, tasks
 from agentrun.config import get_settings
 from agentrun.db.session import create_tables, make_engine, make_session_factory
 from agentrun.jobqueue.redis_queue import RunQueue
@@ -28,6 +28,7 @@ def create_app(use_lifespan: bool = True) -> FastAPI:
     app = FastAPI(title="AgentRun", version="0.1.0", lifespan=lifespan if use_lifespan else None)
     app.include_router(tasks.router)
     app.include_router(runs.router)
+    app.include_router(evals.router)
 
     @app.get("/health", tags=["meta"])
     async def health():

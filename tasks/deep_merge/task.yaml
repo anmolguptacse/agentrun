@@ -1,0 +1,6 @@
+name: deep_merge
+env_type: code_fix
+repo_path: deep_merge/repo
+test_cmd: python -m pytest -q
+instruction: |
+  `deep_merge` in config_merge.py drops nested settings. Fix it so all tests in test_config_merge.py pass. Do not modify the tests.

@@ -1,0 +1,6 @@
+name: parse_duration
+env_type: code_fix
+repo_path: parse_duration/repo
+test_cmd: python -m pytest -q
+instruction: |
+  `parse_duration` in durations.py returns wrong values. Fix it so all tests in test_durations.py pass. Do not modify the tests.

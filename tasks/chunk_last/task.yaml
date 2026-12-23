@@ -1,0 +1,6 @@
+name: chunk_last
+env_type: code_fix
+repo_path: chunk_last/repo
+test_cmd: python -m pytest -q
+instruction: |
+  `chunk` in batching.py loses data for some inputs. Fix it so all tests in test_batching.py pass. Do not modify the tests.

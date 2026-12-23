@@ -1,0 +1,6 @@
+name: word_freq
+env_type: code_fix
+repo_path: word_freq/repo
+test_cmd: python -m pytest -q
+instruction: |
+  `word_freq` in text_stats.py counts the same word separately in some cases. Fix it so all tests in test_text_stats.py pass. Do not modify the tests.

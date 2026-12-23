@@ -98,3 +98,16 @@ class Step(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
     run: Mapped[Run] = relationship(back_populates="steps")
+
+
+class Eval(Base):
+    """A batch of runs: every task x every model x k attempts, scored together."""
+
+    __tablename__ = "evals"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    name: Mapped[str] = mapped_column(String(200))
+    models: Mapped[list] = mapped_column(JSON)
+    task_ids: Mapped[list] = mapped_column(JSON)
+    k: Mapped[int] = mapped_column(Integer, default=1)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)

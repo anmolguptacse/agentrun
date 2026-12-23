@@ -1,0 +1,6 @@
+name: binary_search
+env_type: code_fix
+repo_path: binary_search/repo
+test_cmd: python -m pytest -q
+instruction: |
+  `find` in search.py sometimes misses items that are in the list. Fix it so all tests in test_search.py pass. Do not modify the tests.

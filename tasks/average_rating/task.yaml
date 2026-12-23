@@ -1,0 +1,6 @@
+name: average_rating
+env_type: code_fix
+repo_path: average_rating/repo
+test_cmd: python -m pytest -q
+instruction: |
+  `average_rating` in ratings.py gives wrong averages. Fix it so all tests in test_ratings.py pass. Do not modify the tests.

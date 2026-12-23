@@ -31,6 +31,9 @@ class Settings(BaseSettings):
     test_timeout_s: float = 120.0  # limit for running a task's test_cmd
     tasks_dir: str = "./tasks"  # relative task.repo_path values are resolved against this
 
+    # Evals (M5)
+    max_eval_runs: int = 2000  # refuse evals larger than this (cost guard)
+
     # Agent (M4)
     agent_max_steps: int = 30  # model turns per run
     agent_effort: str | None = None  # "low" | "medium" | "high"; None = model default

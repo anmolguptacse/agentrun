@@ -25,7 +25,7 @@ CLI / SDK ──► FastAPI ──► Postgres (tasks, runs, steps)   ◄── 
 | M2 | Redis queue + concurrent workers (timeouts, retries, cancel, crash recovery) | ✅ |
 | M3 | Docker sandbox + first benchmark task | ✅ |
 | M4 | RL environment + Claude agent | ✅ |
-| M5 | Eval harness (pass@k, cost, latency) | ⏳ |
+| M5 | Eval harness (pass@k, cost, latency) + 10-task benchmark | ✅ |
 | M6 | CLI + SDK | ⏳ |
 | M7 | Observability (Prometheus, Grafana) | ⏳ |
 | M8 | Hardening, load test, Alembic, CI | ⏳ |
@@ -56,6 +56,14 @@ ant auth login   # or set ANTHROPIC_API_KEY, ant CLI: https://platform.claude.co
 python -m agentrun.agents.demo tasks/off_by_one --model claude-haiku-5-5
 ```
 Prints every step the agent took, the reward, tokens used and the cost.
+
+**Run an eval** (every task × every model × k attempts):
+```bash
+curl -X POST localhost:8000/evals -H 'content-type: application/json' \
+     -d '{"name":"haiku-vs-sonnet","models":["claude-haiku-5-5","claude-sonnet-5-6"],"k":3}'
+curl localhost:8000/evals/<eval id>          # progress
+curl localhost:8000/evals/<eval id>/report   # pass@1, pass@k, steps, tokens, cost, latency
+```
 
 **Real Docker sandbox tests** (skipped automatically without Docker):
 ```bash
@@ -90,6 +98,11 @@ API docs: http://localhost:8000/docs
   Partial tool calls (e.g. cut off by `max_tokens`) are never executed.
 - **Retry only what can succeed.** Rate limits and network errors retry; a bad key,
   missing credentials or invalid request fails the run immediately.
+- **Honest scoring.** pass@k uses the unbiased estimator (Chen et al. 2021), averaged
+  per task. Timeouts count as failures (the agent's fault); infrastructure failures are
+  excluded and reported separately (our fault, not the model's).
+- **Validated benchmark.** A test checks every task: the buggy repo must fail its tests
+  and the reference solution must pass them. A broken task can't silently skew results.
 - **Pluggable backends.** `DockerSandbox` for real use; `LocalSandbox` (temp dir,
   NOT isolated) so the pipeline can be developed where Docker isn't available.
 
@@ -105,9 +118,10 @@ agentrun/
   tasks_loader.py  register tasks/*/task.yaml with the API
   envs/         Env interface, CodeFixEnv (reward = tests pass)
   agents/       Claude agent loop, tools, pricing, executor, demo
-  evals/ observability/ sdk/ cli/   (upcoming milestones)
+  evals/        pass@k metrics, report builder + text table
+  observability/ sdk/ cli/   (upcoming milestones)
 sandbox/Dockerfile  image each sandbox container runs
-tasks/<name>/   task.yaml + repo/ (buggy code + tests) + solution/
+tasks/<name>/   task.yaml + repo/ (buggy code + tests) + solution/   (10 tasks)
 tests/unit/        API, queue, worker, sandbox tests (SQLite + fakeredis, no Docker)
 tests/integration/ real Docker sandbox tests
 ```

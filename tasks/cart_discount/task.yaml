@@ -1,0 +1,6 @@
+name: cart_discount
+env_type: code_fix
+repo_path: cart_discount/repo
+test_cmd: python -m pytest -q
+instruction: |
+  Cart totals in cart.py are wrong when a discount is applied. Find the root cause (it may be in another module) and fix it so all tests in test_cart.py pass. Do not modify the tests.

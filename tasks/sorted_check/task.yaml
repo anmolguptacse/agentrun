@@ -1,0 +1,6 @@
+name: sorted_check
+env_type: code_fix
+repo_path: sorted_check/repo
+test_cmd: python -m pytest -q
+instruction: |
+  `is_sorted` in checks.py wrongly rejects some sorted lists. Fix it so all tests in test_checks.py pass. Do not modify the tests.
