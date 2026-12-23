@@ -41,7 +41,7 @@ async def amain() -> None:
     worker = Worker(
         queue,
         sf,
-        build_executor(settings.executor),
+        build_executor(settings),
         concurrency=settings.worker_concurrency,
         run_timeout_s=settings.run_timeout_s,
         max_attempts=settings.max_attempts,

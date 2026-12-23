@@ -20,8 +20,16 @@ class Settings(BaseSettings):
     max_attempts: int = 3  # 1 try + 2 retries on infrastructure errors
     retry_backoff_s: float = 2.0  # base for exponential backoff between retries
 
-    # Which executor the worker uses: "fake" (M2) -> "agent" (M4)
+    # Which executor the worker uses: "fake" (M2), "sandbox" (M3), "agent" (M4)
     executor: str = "fake"
+
+    # Sandbox (M3)
+    sandbox_backend: str = "docker"  # "docker" (isolated) or "local" (dev/tests only, NOT isolated)
+    sandbox_image: str = "agentrun-sandbox:latest"
+    sandbox_mem_limit: str = "512m"
+    sandbox_cpus: float = 1.0
+    test_timeout_s: float = 120.0  # limit for running a task's test_cmd
+    tasks_dir: str = "./tasks"  # relative task.repo_path values are resolved against this
 
 
 @lru_cache

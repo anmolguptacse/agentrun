@@ -23,7 +23,7 @@ CLI / SDK ──► FastAPI ──► Postgres (tasks, runs, steps)   ◄── 
 |---|---|---|
 | M1 | API + DB (tasks, runs, steps) | ✅ |
 | M2 | Redis queue + concurrent workers (timeouts, retries, cancel, crash recovery) | ✅ |
-| M3 | Docker sandbox | ⏳ |
+| M3 | Docker sandbox + first benchmark task | ✅ |
 | M4 | RL environment + Claude agent | ⏳ |
 | M5 | Eval harness (pass@k, cost, latency) | ⏳ |
 | M6 | CLI + SDK | ⏳ |
@@ -40,13 +40,18 @@ uv run pytest -v
 
 **Full stack (needs Docker):**
 ```bash
-docker compose up --build --scale worker=2
-curl -X POST localhost:8000/tasks -H 'content-type: application/json' \
-     -d '{"name":"demo","instruction":"Fix the bug."}'
-curl -X POST localhost:8000/runs  -H 'content-type: application/json' \
-     -d '{"task_id":"<id from above>"}'
-curl localhost:8000/runs/<run id>          # queued -> running -> succeeded
-curl localhost:8000/runs/<run id>/steps    # the agent's trace
+make up                                   # builds sandbox image, starts api + 2 workers
+python -m agentrun.tasks_loader tasks/    # register tasks/*/task.yaml
+curl -X POST localhost:8000/runs -H 'content-type: application/json' \
+     -d '{"task_id":"<id printed above>"}'
+curl localhost:8000/runs/<run id>          # queued -> running -> succeeded, reward 0.0
+curl localhost:8000/runs/<run id>/steps    # what ran in the sandbox and its output
+```
+Reward is 0.0 until M4: the task repo has a planted bug and no agent fixes it yet.
+
+**Real Docker sandbox tests** (skipped automatically without Docker):
+```bash
+make sandbox-image && pytest tests/integration -v
 ```
 API docs: http://localhost:8000/docs
 
@@ -64,6 +69,12 @@ API docs: http://localhost:8000/docs
   infrastructure errors; cancellation is noticed while a run executes; a reaper
   requeues runs whose worker died.
 - **Graceful shutdown.** SIGTERM stops taking new work and lets in-flight runs finish.
+- **Sandbox per run.** A fresh container: no network, memory/CPU/process limits,
+  non-root, all capabilities dropped, every command wrapped in `timeout`.
+  Always destroyed in a `finally`, even on timeout or cancel. Sandbox failures
+  are infrastructure errors, so the worker retries them.
+- **Pluggable backends.** `DockerSandbox` for real use; `LocalSandbox` (temp dir,
+  NOT isolated) so the pipeline can be developed where Docker isn't available.
 
 ## Layout
 
@@ -73,6 +84,11 @@ agentrun/
   db/           SQLAlchemy models + session
   jobqueue/     Redis reliable queue
   worker/       scheduler loop, executors, reaper
-  sandbox/ envs/ agents/ evals/ observability/ sdk/ cli/   (upcoming milestones)
-tests/unit/     API, queue and worker tests (SQLite + fakeredis)
+  sandbox/      Sandbox interface, DockerSandbox, LocalSandbox
+  tasks_loader.py  register tasks/*/task.yaml with the API
+  envs/ agents/ evals/ observability/ sdk/ cli/   (upcoming milestones)
+sandbox/Dockerfile  image each sandbox container runs
+tasks/<name>/   task.yaml + repo/ (buggy code + tests) + solution/
+tests/unit/        API, queue, worker, sandbox tests (SQLite + fakeredis, no Docker)
+tests/integration/ real Docker sandbox tests
 ```

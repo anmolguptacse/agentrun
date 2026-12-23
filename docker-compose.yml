@@ -28,7 +28,9 @@ services:
     environment: &env
       AGENTRUN_DATABASE_URL: postgresql+asyncpg://agentrun:agentrun@postgres:5432/agentrun
       AGENTRUN_REDIS_URL: redis://redis:6379/0
-      AGENTRUN_EXECUTOR: ${AGENTRUN_EXECUTOR:-fake}
+      AGENTRUN_EXECUTOR: ${AGENTRUN_EXECUTOR:-sandbox}
+      AGENTRUN_SANDBOX_BACKEND: docker
+      AGENTRUN_TASKS_DIR: /app/tasks
     ports: ["8000:8000"]
     depends_on:
       postgres: { condition: service_healthy }
@@ -41,8 +43,13 @@ services:
     depends_on:
       postgres: { condition: service_healthy }
       redis: { condition: service_healthy }
-    # M3+: workers start sandbox containers through the host's Docker daemon
-    # volumes: ["/var/run/docker.sock:/var/run/docker.sock"]
+    volumes:
+      # Workers start sandbox containers through the HOST's Docker daemon
+      # (sandboxes are siblings of the worker, not nested inside it).
+      # Note: socket access = root on the host; fine locally, use a remote
+      # Docker host or a sandbox service in production.
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ./tasks:/app/tasks:ro
 
 volumes:
   pgdata:

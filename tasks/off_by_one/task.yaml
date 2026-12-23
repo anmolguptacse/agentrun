@@ -1,0 +1,8 @@
+name: off_by_one
+env_type: code_fix
+repo_path: off_by_one/repo
+test_cmd: python -m pytest -q
+instruction: |
+  The function `moving_average` in stats.py returns wrong results.
+  Find and fix the bug so that all tests in test_stats.py pass.
+  Do not modify the tests.

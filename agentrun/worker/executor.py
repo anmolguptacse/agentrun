@@ -3,15 +3,21 @@
 The worker doesn't care HOW a run is executed; it just calls `execute()`.
 - FakeExecutor (now): sleeps and returns a random reward. It lets us build and
   load-test the scheduling machinery without Docker or LLM costs.
+- SandboxTestExecutor (M3): runs the task's tests inside a sandbox.
 - AgentExecutor (M4): starts a sandbox + environment and runs a Claude agent.
 """
 
 import asyncio
 import random
+import time
+from collections.abc import Callable
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Protocol
 
+from agentrun.config import Settings
 from agentrun.db.models import Run, Task
+from agentrun.sandbox import Sandbox, make_sandbox
 
 
 @dataclass
@@ -65,7 +71,60 @@ class FakeExecutor:
         )
 
 
-def build_executor(name: str) -> Executor:
-    if name == "fake":
+class SandboxTestExecutor:
+    """M3: copy the task repo into a fresh sandbox and run its tests. No agent yet.
+
+    reward = 1.0 if `test_cmd` passes, else 0.0. This proves the sandbox
+    pipeline end to end; M4 puts an agent loop between "start" and "test".
+    """
+
+    def __init__(
+        self, sandbox_factory: Callable[[], Sandbox], tasks_dir: Path, test_timeout_s: float = 120.0
+    ):
+        self.sandbox_factory = sandbox_factory
+        self.tasks_dir = tasks_dir
+        self.test_timeout_s = test_timeout_s
+
+    def repo_path(self, task: Task) -> Path | None:
+        if not task.repo_path:
+            return None
+        p = Path(task.repo_path)
+        return p if p.is_absolute() else self.tasks_dir / p
+
+    async def execute(self, run: Run, task: Task) -> ExecutionResult:
+        sandbox = self.sandbox_factory()
+        try:
+            await sandbox.start(self.repo_path(task))  # SandboxError -> worker retries
+            t0 = time.monotonic()
+            res = await sandbox.exec(task.test_cmd, timeout_s=self.test_timeout_s)
+            step = StepRecord(
+                action={"tool": "run_tests", "cmd": task.test_cmd},
+                observation=res.as_observation(),
+                duration_ms=int((time.monotonic() - t0) * 1000),
+            )
+            return ExecutionResult(reward=1.0 if res.ok else 0.0, steps=[step])
+        finally:
+            await sandbox.stop()  # always destroy the sandbox, even on timeout/cancel
+
+
+def build_executor(settings: Settings) -> Executor:
+    if settings.executor == "fake":
         return FakeExecutor()
-    raise ValueError(f"unknown executor '{name}' (available: fake)")
+    if settings.executor == "sandbox":
+        return SandboxTestExecutor(
+            sandbox_factory=lambda: make_sandbox(
+                settings.sandbox_backend,
+                **(
+                    {
+                        "image": settings.sandbox_image,
+                        "mem_limit": settings.sandbox_mem_limit,
+                        "cpus": settings.sandbox_cpus,
+                    }
+                    if settings.sandbox_backend == "docker"
+                    else {}
+                ),
+            ),
+            tasks_dir=Path(settings.tasks_dir),
+            test_timeout_s=settings.test_timeout_s,
+        )
+    raise ValueError(f"unknown executor '{settings.executor}' (fake | sandbox)")

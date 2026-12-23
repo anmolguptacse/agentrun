@@ -13,6 +13,8 @@ dependencies = [
     "redis>=5.0",
     "pydantic>=2.6",
     "pydantic-settings>=2.2",
+    "docker>=7.0",
+    "pyyaml>=6.0",
 ]
 
 [project.optional-dependencies]
@@ -39,6 +41,7 @@ testpaths = ["tests"]
 [tool.ruff]
 line-length = 100
 target-version = "py311"
+extend-exclude = ["tasks"]  # benchmark repos are task content, not our code
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "B", "UP"]
