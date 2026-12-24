@@ -9,4 +9,5 @@ jobs:
       - uses: astral-sh/setup-uv@v5
       - run: uv venv --python 3.11 && uv pip install -e ".[dev]"
       - run: uv run ruff check .
+      - run: make sandbox-image  # without this image the Docker sandbox tests are skipped
       - run: uv run pytest -v
