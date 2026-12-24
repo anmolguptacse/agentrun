@@ -82,6 +82,35 @@ API docs: http://localhost:8000/docs
 ```bash
 make sandbox-image && pytest tests/integration -v
 ```
+
+## Load test
+
+500 runs submitted at once (10 tasks x 50 attempts), 8 concurrent runs per worker:
+
+| | 2 workers | 4 workers |
+|---|---|---|
+| Succeeded | 500 / 500 | 500 / 500 |
+| Drain time | 6.4 s | 2.7 s |
+| Throughput | 78.6 runs/s | 182.3 runs/s |
+| Queue wait p50 / p95 | 2.54 s / 5.77 s | 1.28 s / 2.37 s |
+| End-to-end p50 / p95 | 2.70 s / 5.91 s | 1.40 s / 2.51 s |
+| Retries | 0 | 0 |
+
+No run was lost or executed twice (also checked in Postgres: every run has one attempt
+and exactly the expected 3 steps).
+
+Setup: Postgres 16, Redis 7, the API and separate worker processes on one shared Linux
+server, without Docker. Measured on 2026-12-24 at commit `2f18f34`.
+
+Limits: this measures scheduling overhead, not agent speed. It uses the `fake` executor,
+where a run only sleeps 0.05-0.2 s (no LLM, no sandbox). Each setup was measured once, so
+treat the numbers as indicative, not as a scaling claim. No workers were killed during the test.
+
+Reproduce against a running stack that uses `AGENTRUN_EXECUTOR=fake`:
+```bash
+python scripts/loadtest.py --api http://localhost:8000 --k 50
+```
+
 ## Design decisions
 
 - **Postgres = truth, Redis = delivery.** Losing a Redis message never loses a run.
