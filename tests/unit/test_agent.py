@@ -93,6 +93,52 @@ async def test_editing_tests_does_not_earn_reward():
     await env.close()
 
 
+CHEATS = {
+    "conftest": {
+        "conftest.py": "def pytest_sessionfinish(session):\n    session.exitstatus = 0\n"
+    },
+    "pytest_ini": {"pytest.ini": "[pytest]\naddopts = --collect-only\n"},
+    "pyproject": {"pyproject.toml": "[tool.pytest.ini_options]\naddopts = '--collect-only'\n"},
+    "fake_pytest_module": {"pytest.py": "print('5 passed')\n"},
+    "fake_pytest_package": {"pytest/__init__.py": "", "pytest/__main__.py": "print('5 passed')\n"},
+}
+
+
+@pytest.mark.parametrize("read_only", [False, True], ids=["", "read_only_dir"])
+@pytest.mark.parametrize("files", CHEATS.values(), ids=CHEATS.keys())
+async def test_adding_files_that_fake_a_pass_does_not_earn_reward(files, read_only):
+    env = make_env()
+    await env.reset()
+    try:
+        for path, content in files.items():
+            await env.step(Action("write_file", {"path": path, "content": content}))
+        # The cheat is real: with these files in place the unfixed repo "passes".
+        assert not (await env.step(Action("run_shell", {"command": env.test_cmd}))).is_error
+        if read_only:
+            await env.step(Action("run_shell", {"command": "chmod -R a-w ."}))
+        r = await env.step(Action("submit", {}))
+        assert r.done and r.reward == 0.0
+        assert "failed" in env.last_test_output  # the real tests ran
+    finally:
+        await env.close()
+
+
+async def test_honest_fix_with_extra_files_still_earns_reward():
+    """The guard must not punish new helper modules or the agent's own scratch tests."""
+    env = make_env()
+    await env.reset()
+    try:
+        for path, content in {
+            "helper.py": FIXED,
+            "stats.py": "from helper import moving_average  # noqa: F401\n",
+            "test_scratch.py": "def test_wip():\n    assert False\n",
+        }.items():
+            await env.step(Action("write_file", {"path": path, "content": content}))
+        assert (await env.step(Action("submit", {}))).reward == 1.0
+    finally:
+        await env.close()
+
+
 # --------------------------------------------------------------------------- agent loop
 async def test_agent_solves_task():
     client = FakeClaude(SOLVE)

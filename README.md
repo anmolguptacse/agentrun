@@ -131,8 +131,11 @@ python scripts/loadtest.py --api http://localhost:8000 --k 50
   are infrastructure errors, so the worker retries them.
 - **Gym-style environments.** `reset()` / `step(action)` / `final_reward()`, so the same
   env serves evaluation (score a model) and RL training (reward signal).
-- **Reward-hacking guard.** Before grading, original test files are restored, so an
-  agent that edits the tests instead of the code scores 0.
+- **Reward-hacking guard.** Before grading, every file that can steer the test run (tests,
+  `conftest.py`, pytest config, fake `pytest` modules) is deleted and the originals are
+  restored, so editing the tests or adding a `conftest.py` that forces a pass scores 0.
+  Known limit: tests import the agent's code into their own process, so code written to
+  subvert that process (e.g. `os._exit(0)` on import) isn't caught.
 - **Own agent loop.** Manual tool-use loop: per-step traces, step limit, token and
   dollar accounting, prompt caching (repeated prefix ~10x cheaper each turn).
   Partial tool calls (e.g. cut off by `max_tokens`) are never executed.

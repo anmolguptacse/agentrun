@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from agentrun.envs.code_fix import is_test_file
+from agentrun.envs.code_fix import is_protected, is_test_file
 from agentrun.sandbox.local_sandbox import LocalSandbox
 from agentrun.tasks_loader import find_task_files, load_task_file
 
@@ -31,7 +31,7 @@ async def test_task_is_valid(task_dir: Path, tmp_path: Path):
     assert any(is_test_file(p.relative_to(repo)) for p in repo.rglob("*.py")), "no test files"
     assert solution.is_dir(), "every task needs a reference solution/"
     for f in solution.rglob("*"):
-        assert not is_test_file(f.relative_to(solution)), "solution must not change tests"
+        assert not is_protected(f.relative_to(solution)), "solution must not change tests/config"
 
     sbx = LocalSandbox()
     await sbx.start(repo)
